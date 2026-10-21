@@ -230,19 +230,21 @@ tailwind.config = {
 
     <section class="card">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-display text-xl font-semibold">Por projeto</h2>
+        <h2 class="font-display text-xl font-semibold">Preço por projeto</h2>
         <input type="search" id="proj-search" placeholder="Procurar projeto" aria-label="Procurar projeto" class="min-w-0 rounded-full border border-line bg-bg px-3.5 py-1.5 text-[13px] placeholder:text-muted">
       </div>
+      <p class="max-w-[80ch] text-xs text-muted">Preço com AI = as tuas horas ativas no projeto × a tua taxa horária + o custo do Claude em euros. "Sem AI" usa o fator de rapidez de cima. Usa os valores da secção "Quanto custa uma hora tua com AI". As horas de projetos trabalhados em paralelo somam mais do que o total geral.</p>
       <div class="max-h-[480px] overflow-auto">
         <table class="tbl" id="proj-table">
           <thead><tr>
             <th data-k="projeto"><button type="button">Projeto</button></th>
-            <th data-k="cost" aria-sort="descending"><button type="button">Custo</button></th>
-            <th data-k="total"><button type="button">Processados</button></th>
-            <th data-k="output"><button type="button">Output</button></th>
-            <th data-k="hours" class="max-sm:hidden"><button type="button">Horas ativas</button></th>
+            <th data-k="price" aria-sort="descending"><button type="button">Preço com AI</button></th>
+            <th data-k="claudeEur"><button type="button">Claude</button></th>
+            <th data-k="timeEur"><button type="button">Teu tempo</button></th>
+            <th data-k="hours"><button type="button">Horas</button></th>
+            <th data-k="noAi" class="max-sm:hidden"><button type="button">Sem AI</button></th>
+            <th data-k="total" class="max-sm:hidden"><button type="button">Tokens</button></th>
             <th data-k="msgs" class="max-sm:hidden"><button type="button">Respostas</button></th>
-            <th data-k="sessoes" class="max-sm:hidden"><button type="button">Sessões</button></th>
             <th data-k="ultimo" class="max-sm:hidden"><button type="button">Último uso</button></th>
           </tr></thead>
           <tbody></tbody>
@@ -466,7 +468,7 @@ $('btn-refresh').addEventListener('click', async () => {
 });
 
 // ---------- State ----------
-const state = { period: 0, hmetric: 'msgs', win: 3, dmetric: 'cost', sortK: 'cost', sortDir: -1, q: '' };
+const state = { period: 0, hmetric: 'msgs', win: 3, dmetric: 'cost', sortK: 'price', sortDir: -1, q: '' };
 function segment(id, key, cast) {
   $(id).querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     $(id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
@@ -620,12 +622,15 @@ try {
 $('t-form').addEventListener('submit', (e) => e.preventDefault());
 $('t-form').addEventListener('input', () => {
   try { localStorage.setItem('tokens-claude-tempo', JSON.stringify(Object.fromEntries(TIME_FIELDS.map(id => [id, $(id).value])))); } catch (e) {}
-  if (A) renderTime();
+  if (A) { renderTime(); renderProjects(); }
 });
-function renderTime() {
-  const a = A, num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : d; };
+function timeParams() {
+  const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : d; };
   const salary = num('t-salary', 0), months = num('t-months', 12), weekly = num('t-hours', 40), speed = num('t-speed', 1), fx = num('t-fx', 1);
-  const rate = salary * months / (52 * weekly);
+  return { weekly, speed, fx, rate: salary * months / (52 * weekly) };
+}
+function renderTime() {
+  const a = A, { weekly, speed, fx, rate } = timeParams();
   const h = a.activeH, claudeEur = a.cost * fx;
   const claudePerH = h ? claudeEur / h : 0;
   const real = h * rate + claudeEur, noAi = h * speed * rate, diff = noAi - real;
@@ -846,23 +851,30 @@ renderPrices();
 function renderProjects() {
   if (!A) return;
   const tb = document.querySelector('#proj-table tbody'); tb.textContent = '';
-  let rows = [...A.projects.values()].map(p => ({ ...p, sessoes: p.sess.size }));
-  const max = Math.max(1e-9, ...rows.map(r => r.cost));
+  const { speed, fx, rate } = timeParams();
+  let rows = [...A.projects.values()].map(p => {
+    const claudeEur = p.cost * fx, timeEur = p.hours * rate;
+    return { ...p, claudeEur, timeEur, price: claudeEur + timeEur, noAi: p.hours * speed * rate };
+  });
+  const max = Math.max(1e-9, ...rows.map(r => r.price));
   if (state.q) rows = rows.filter(r => r.projeto.toLowerCase().includes(state.q));
   const k = state.sortK, d = state.sortDir;
   rows.sort((x, y) => (x[k] < y[k] ? -1 : x[k] > y[k] ? 1 : 0) * d);
   const df = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
+  const cell = (tr, text, hide) => { const c = tr.insertCell(); if (hide) c.className = 'hide-n'; c.textContent = text; return c; };
   for (const r of rows) {
     const tr = tb.insertRow();
-    tr.insertCell().textContent = r.projeto;
-    const c = tr.insertCell(); const b = document.createElement('span'); b.className = 'bar'; b.style.width = Math.max(2, r.cost / max * 80) + 'px';
-    c.append(b, document.createTextNode(usd(r.cost)));
-    tr.insertCell().textContent = fmtC.format(r.total);
-    const hc = tr.insertCell(); hc.className = 'hide-n'; hc.textContent = fmtH(r.hours);
-    tr.insertCell().textContent = fmtC.format(r.output);
-    const m = tr.insertCell(); m.className = 'hide-n'; m.textContent = fmtI.format(r.msgs);
-    const s = tr.insertCell(); s.className = 'hide-n'; s.textContent = fmtI.format(r.sessoes);
-    const u = tr.insertCell(); u.className = 'hide-n'; u.textContent = df.format(new Date(r.ultimo));
+    cell(tr, r.projeto);
+    const c = tr.insertCell(); const b = document.createElement('span'); b.className = 'bar'; b.style.width = Math.max(2, r.price / max * 80) + 'px';
+    const v = document.createElement('b'); v.style.fontWeight = '600'; v.textContent = eur(r.price);
+    c.append(b, v);
+    cell(tr, eur(r.claudeEur)).title = usd(r.cost) + ' ao preço da API';
+    cell(tr, eur(r.timeEur));
+    cell(tr, fmtH(r.hours));
+    const n = cell(tr, eur(r.noAi), true); n.style.color = r.noAi >= r.price ? 'var(--fg)' : 'var(--accent)';
+    cell(tr, fmtC.format(r.total), true);
+    cell(tr, fmtI.format(r.msgs), true);
+    cell(tr, df.format(new Date(r.ultimo)), true);
   }
 }
 
