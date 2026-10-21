@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumo de Tokens Claude</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config = {
+  darkMode: 'media',
+  theme: {
+    extend: {
+      colors: {
+        coral: '#EF6461', gold: '#E4B363', mist: '#E8E9EB', bone: '#E0DFD5', onyx: '#313638',
+        bg: 'var(--bg)', panel: 'var(--panel)', fg: 'var(--fg)', muted: 'var(--muted)', line: 'var(--line)',
+        peak: 'var(--accent)', weak: 'var(--weak)', pause: 'var(--pause)',
+      },
+      fontFamily: {
+        display: ['"Bricolage Grotesque"', '"Segoe UI"', 'system-ui', 'sans-serif'],
+        sans: ['"Instrument Sans"', '"Segoe UI"', 'system-ui', 'sans-serif'],
+      },
+    },
+  },
+};
+</script>
+<style>
+/* Paleta: coral EF6461 · ouro E4B363 · névoa E8E9EB · osso E0DFD5 · ónix 313638. Claro = névoa/osso com texto ónix; escuro = ónix com texto névoa. */
+:root {
+  --bg: #E8E9EB; --panel: #F6F6F3; --panel-2: #E0DFD5; --fg: #313638; --muted: #686D6F; --line: #D3D2C6;
+  --accent: #EF6461; --accent-soft: rgba(239, 100, 97, .16);
+  --weak: #C99236; --weak-soft: rgba(228, 179, 99, .26);
+  --pause: #9A9E9F; --pause-soft: rgba(49, 54, 56, .07);
+  --s1: #EF6461; --s2: #E4B363; --s3: #313638; --s4: #9A9E9F; --s5: #F5A3A1; --s6: #B5893F; --s7: #C9C7B8; --s8: #6E7375;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #222628; --panel: #313638; --panel-2: #3A4043; --fg: #E8E9EB; --muted: #A6AAAC; --line: #444A4D;
+    --accent: #EF6461; --accent-soft: rgba(239, 100, 97, .2);
+    --weak: #E4B363; --weak-soft: rgba(228, 179, 99, .18);
+    --pause: #7B8184; --pause-soft: rgba(224, 223, 213, .07);
+    --s1: #EF6461; --s2: #E4B363; --s3: #E0DFD5; --s4: #8A9093; --s5: #F5A3A1; --s6: #B5893F; --s7: #5E6467; --s8: #C9C7B8;
+    color-scheme: dark;
+  }
+}
+</style>
+<style type="text/tailwindcss">
+@layer base {
+  body { @apply bg-bg text-fg font-sans antialiased; font-size: 14px; }
+  [hidden] { display: none !important; }
+}
+@layer components {
+  .card { @apply bg-panel border border-line rounded-2xl p-5 flex flex-col gap-3 min-w-0; }
+  .tile { @apply bg-panel border border-line rounded-2xl px-4 py-3.5 flex flex-col gap-0.5; }
+  .tile .big { @apply font-display text-[1.7rem] leading-tight font-semibold tabular-nums; }
+  .tile .lbl, .tile .sub { @apply text-xs text-muted; }
+  .seg { @apply inline-flex rounded-full border border-line bg-panel p-0.5; }
+  .seg button { @apply rounded-full px-3 py-1 text-xs text-muted transition-colors; }
+  .seg button[aria-pressed="true"] { @apply bg-onyx text-mist dark:bg-mist dark:text-onyx; }
+  .btn { @apply rounded-full border border-line bg-panel px-4 py-1.5 text-[13px] font-medium hover:border-muted disabled:opacity-60 disabled:cursor-progress; }
+  .btn-primary { @apply rounded-full bg-coral px-4 py-1.5 text-[13px] font-semibold text-onyx hover:brightness-105 disabled:opacity-60 disabled:cursor-progress; }
+  .range { @apply rounded-2xl px-4 py-3.5 flex flex-col gap-0.5; }
+  .range .tag { @apply text-xs font-semibold tracking-wide uppercase; }
+  .range .big { @apply font-display text-3xl font-semibold tabular-nums leading-tight; }
+  .range .sub { @apply text-xs; }
+  .legend { @apply flex flex-wrap gap-x-3.5 gap-y-1.5 text-xs text-muted; }
+  .legend span { @apply inline-flex items-center gap-1.5; }
+  .legend i { @apply inline-block h-2.5 w-2.5 rounded-sm; }
+  .tip { @apply absolute z-10 pointer-events-none whitespace-nowrap rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs tabular-nums shadow-lg; }
+  .tip .d { @apply text-muted mb-0.5; }
+  .tip .l { @apply flex items-center gap-1.5; }
+  .tip .l i { @apply inline-block h-2 w-2 rounded-sm; }
+  .tip .l b { @apply ml-auto pl-3 font-semibold; }
+  .tbl { @apply w-full border-collapse text-[13px] tabular-nums; }
+  .tbl th { @apply sticky top-0 z-[1] bg-panel p-0 text-right text-xs font-semibold text-muted border-b border-line; }
+  .tbl th:first-child, .tbl td:first-child { @apply text-left; }
+  .tbl th button, .tbl th span { @apply block w-full px-2.5 py-2; color: inherit; text-align: inherit; }
+  .tbl th[aria-sort] { @apply text-fg; }
+  .tbl td { @apply px-2.5 py-1.5 text-right whitespace-nowrap border-b border-line; }
+  .tbl tbody tr:hover { background: var(--pause-soft); }
+  .tbl td .bar { @apply inline-block h-2 rounded-full bg-coral align-middle mr-2; }
+  .chart { @apply relative min-w-0; }
+  .chart svg { @apply block w-full h-auto overflow-visible; }
+  button:focus-visible, select:focus-visible, input:focus-visible { @apply outline outline-2 outline-offset-2 outline-coral; }
+  .hide-n { @apply max-sm:hidden; }
+}
+</style>
+</head>
+<body>
+<div class="mx-auto flex max-w-6xl flex-col gap-5 py-7 pb-12" style="padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))">
+  <header class="flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
+    <div class="flex flex-col gap-1">
+      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-muted">
+        <span class="inline-block h-2 w-2 rounded-full bg-coral"></span>Claude Code · uso local
+      </div>
+      <h1 class="font-display text-[2rem] font-bold leading-tight tracking-tight" style="text-wrap:balance">Consumo de tokens</h1>
+      <div class="text-xs text-muted" id="status">Lido diretamente dos transcripts locais. Nada sai deste computador.</div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="seg" role="group" aria-label="Período" id="period">
+        <button type="button" data-p="7" aria-pressed="false">7 dias</button>
+        <button type="button" data-p="30" aria-pressed="false">30 dias</button>
+        <button type="button" data-p="0" aria-pressed="true">Tudo</button>
+      </div>
+      <button type="button" class="btn" id="btn-folder">Escolher pasta</button>
+      <button type="button" class="btn-primary" id="btn-refresh" hidden>Atualizar</button>
+      <input type="file" id="folder-input" webkitdirectory multiple hidden>
+    </div>
+  </header>
+  <div class="h-1 overflow-hidden rounded-full bg-line" id="progress" hidden><div class="h-full w-0 bg-coral transition-[width] duration-200 motion-reduce:transition-none"></div></div>
+
+  <section class="flex max-w-[70ch] flex-col gap-2.5 rounded-2xl border border-dashed border-line bg-panel p-7" id="empty">
+    <h2 class="font-display text-lg font-semibold">Escolhe a pasta dos transcripts</h2>
+    <p class="text-muted">Clica em <b class="text-fg">Escolher pasta</b> e seleciona <code class="rounded bg-bg px-1.5">C:\Users\&lt;utilizador&gt;\.claude\projects</code> (podes colar <code class="rounded bg-bg px-1.5">%USERPROFILE%\.claude\projects</code> na barra de endereço do diálogo). A página lê os ficheiros <code class="rounded bg-bg px-1.5">.jsonl</code> no browser e guarda um resumo em cache. Da próxima vez basta clicar em <b class="text-fg">Atualizar</b>, e só os ficheiros novos ou alterados são lidos.</p>
+    <p class="text-xs text-muted">Em Chrome ou Edge a pasta fica lembrada. Noutros browsers tens de a escolher de cada vez.</p>
+  </section>
+
+  <div id="content" class="contents" hidden>
+    <section class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))" aria-label="Totais">
+      <div class="tile border-coral/60"><span class="lbl">Custo equivalente API</span><span class="big text-coral" id="k-cost">—</span><span class="sub" id="k-cost-sub">—</span></div>
+      <div class="tile"><span class="lbl">Tokens processados</span><span class="big" id="k-total">—</span><span class="sub">input + output + cache</span></div>
+      <div class="tile"><span class="lbl">Tokens novos</span><span class="big" id="k-novos">—</span><span class="sub">sem leituras de cache</span></div>
+      <div class="tile"><span class="lbl">Output gerado</span><span class="big" id="k-output">—</span><span class="sub">texto, código e raciocínio</span></div>
+      <div class="tile"><span class="lbl">Respostas do modelo</span><span class="big" id="k-msgs">—</span><span class="sub" id="k-dias">—</span></div>
+      <div class="tile"><span class="lbl">Cache lida</span><span class="big" id="k-cache">—</span><span class="sub">dos tokens processados</span></div>
+    </section>
+
+    <section class="card" id="horarios">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-xl font-semibold">Horário de trabalho</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="seg" role="group" aria-label="Medida" id="hmetric">
+            <button type="button" data-m="msgs" aria-pressed="true">Respostas</button>
+            <button type="button" data-m="tokens" aria-pressed="false">Tokens</button>
+          </div>
+          <label class="text-xs text-muted" for="win">Janela</label>
+          <select id="win" class="rounded-full border border-line bg-panel px-3 py-1 text-xs">
+            <option value="2">2 horas</option>
+            <option value="3" selected>3 horas</option>
+            <option value="4">4 horas</option>
+            <option value="6">6 horas</option>
+          </select>
+        </div>
+      </div>
+      <p class="max-w-[80ch] text-xs text-muted" id="h-note">Respostas do modelo por hora local.</p>
+      <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))">
+        <div class="range bg-coral text-onyx"><span class="tag">Mais trabalho</span><span class="big" id="r-peak">—</span><span class="sub text-onyx/75" id="r-peak-sub">—</span></div>
+        <div class="range bg-gold text-onyx"><span class="tag">Menos trabalho · horas ativas</span><span class="big" id="r-weak">—</span><span class="sub text-onyx/75" id="r-weak-sub">—</span></div>
+        <div class="range bg-onyx text-mist dark:bg-bone dark:text-onyx"><span class="tag opacity-80">Sem trabalho</span><span class="big" id="r-pause">—</span><span class="sub opacity-75" id="r-pause-sub">—</span></div>
+      </div>
+      <div class="chart mt-1" id="chart-hours"></div>
+      <div class="grid gap-5" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+        <div class="flex min-w-0 flex-col gap-2">
+          <h3 class="text-sm font-semibold">Por dia da semana e hora</h3>
+          <div class="chart" id="chart-heat"></div>
+        </div>
+        <div class="flex min-w-0 flex-col gap-2">
+          <h3 class="text-sm font-semibold">Pico e vale de cada dia</h3>
+          <div class="overflow-x-auto">
+            <table class="tbl" id="wd-table">
+              <thead><tr><th><span>Dia</span></th><th><span>Mais trabalho</span></th><th><span>Menos trabalho</span></th><th class="max-sm:hidden"><span id="wd-col">Respostas</span></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-xl font-semibold" id="day-title">Custo por dia e modelo</h2>
+        <div class="seg" role="group" aria-label="Métrica" id="dmetric">
+          <button type="button" data-m="cost" aria-pressed="true">Custo</button>
+          <button type="button" data-m="total" aria-pressed="false">Processados</button>
+          <button type="button" data-m="novos" aria-pressed="false">Novos</button>
+          <button type="button" data-m="output" aria-pressed="false">Output</button>
+        </div>
+      </div>
+      <div class="legend" id="legend-day"></div>
+      <div class="chart" id="chart-day"></div>
+    </section>
+
+    <div class="grid gap-5" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+      <section class="card">
+        <h2 class="font-display text-xl font-semibold">Custo por modelo</h2>
+        <p class="text-xs text-muted">Barra = custo equivalente. Ao lado, a parte do custo e os tokens processados.</p>
+        <div class="chart" id="chart-models"></div>
+      </section>
+      <section class="card">
+        <h2 class="font-display text-xl font-semibold">De onde vêm os tokens e o custo</h2>
+        <p class="text-xs text-muted">Cada resposta reenvia o contexto da conversa. Quase todos os tokens são leituras de cache, mas por serem baratas o custo concentra-se noutro lado.</p>
+        <div class="chart" id="chart-mix"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-xl font-semibold">Por projeto</h2>
+        <input type="search" id="proj-search" placeholder="Procurar projeto" aria-label="Procurar projeto" class="min-w-0 rounded-full border border-line bg-bg px-3.5 py-1.5 text-[13px] placeholder:text-muted">
+      </div>
+      <div class="max-h-[480px] overflow-auto">
+        <table class="tbl" id="proj-table">
+          <thead><tr>
+            <th data-k="projeto"><button type="button">Projeto</button></th>
+            <th data-k="cost" aria-sort="descending"><button type="button">Custo</button></th>
+            <th data-k="total"><button type="button">Processados</button></th>
+            <th data-k="output"><button type="button">Output</button></th>
+            <th data-k="msgs" class="max-sm:hidden"><button type="button">Respostas</button></th>
+            <th data-k="sessoes" class="max-sm:hidden"><button type="button">Sessões</button></th>
+            <th data-k="ultimo" class="max-sm:hidden"><button type="button">Último uso</button></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details class="card" id="pricing">
+      <summary class="cursor-pointer font-display text-xl font-semibold">Preços usados</summary>
+      <p class="max-w-[80ch] text-xs text-muted">Preços públicos da API Anthropic em dólares por milhão de tokens (outubro de 2026). O custo é o que estas chamadas custariam na API. Numa subscrição Pro ou Max pagas o valor fixo do plano, por isso aqui vês quanto uso tiras dela. Escrita de cache: 1,25× o input para 5 minutos e 2× para 1 hora. Modo rápido conta a dobrar.</p>
+      <div class="overflow-x-auto">
+        <table class="tbl" id="price-table">
+          <thead><tr><th><span>Modelo</span></th><th><span>Input</span></th><th><span>Output</span></th><th><span>Cache 5 min</span></th><th><span>Cache 1 h</span></th><th><span>Leitura cache</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="text-xs text-muted" id="unpriced" hidden></p>
+    </details>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const fmtC = new Intl.NumberFormat('pt-PT', { notation: 'compact', maximumFractionDigits: 1 });
+const fmtI = new Intl.NumberFormat('pt-PT');
+const fmtP = new Intl.NumberFormat('pt-PT', { style: 'percent', maximumFractionDigits: 1 });
+const big = (v) => v >= 10000 ? fmtC.format(v) : fmtI.format(v);
+const DAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const DAYS_LONG = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'].map(v => `var(${v})`);
+const hh = (h) => String(h % 24).padStart(2, '0') + ':00';
+const rangeLabel = (s, len) => `${hh(s)}–${hh(s + len)}`;
+const usd = (v) => v >= 10000 ? '$' + fmtC.format(v) : '$' + new Intl.NumberFormat('pt-PT', { maximumFractionDigits: v < 10 ? 2 : 0 }).format(v);
+
+// ---------- Preços (USD por milhão de tokens, API Anthropic, outubro 2026) ----------
+// [prefixo do modelo, input, output, escrita cache 5 min, escrita cache 1 h, leitura cache]
+const PRICES = [
+  ['fable-5-1',  10,   50,   12.5,  20,   0.25],
+  ['mythos-5-1', 10,   50,   12.5,  20,   0.25],
+  ['fable-5',    10,   50,   12.5,  20,   1],
+  ['mythos-5',   10,   50,   12.5,  20,   1],
+  ['opus-5-5',   4,    20,   5,     8,    0.2],
+  ['opus-5',     5,    25,   6.25,  10,   0.5],
+  ['opus-4',     5,    25,   6.25,  10,   0.5],
+  ['sonnet-5-5', 2,    10,   2.5,   4,    0.2],
+  ['sonnet-5',   2,    10,   2.5,   4,    0.2],
+  ['sonnet-4',   3,    15,   3.75,  6,    0.3],
+  ['haiku-5-5',  0.1,  0.5,  0.125, 0.2,  0.01],
+  ['haiku-4-5',  1,    5,    1.25,  2,    0.1],
+];
+const priceCache = new Map();
+function priceFor(model) {
+  if (!priceCache.has(model)) priceCache.set(model, PRICES.find(p => model.startsWith(p[0])) || null);
+  return priceCache.get(model);
+}
+// devolve [input, output, escrita cache, leitura cache] em USD
+function costParts(r) {
+  const p = priceFor(r[2]); if (!p) return null;
+  const k = (r[11] ? 2 : 1) / 1e6;
+  let w5 = r[9] || 0, w1 = r[10] || 0;
+  if (w5 + w1 < r[7]) w5 += r[7] - w5 - w1;
+  return [r[5] * p[1] * k, r[6] * p[2] * k, (w5 * p[3] + w1 * p[4]) * k, r[8] * p[5] * k];
+}
+
+// ---------- Cache (IndexedDB) ----------
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('tokens-claude-v2', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('files'); r.result.createObjectStore('meta'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function idb(store, mode, fn) {
+  try {
+    const d = await db();
+    return await new Promise((res, rej) => {
+      const tx = d.transaction(store, mode); const st = tx.objectStore(store);
+      const out = fn(st);
+      tx.oncomplete = () => res(out && 'result' in out ? out.result : out);
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { return undefined; }
+}
+const iget = (s, k) => idb(s, 'readonly', st => st.get(k));
+const iset = (s, k, v) => idb(s, 'readwrite', st => { st.put(v, k); });
+async function iall(store) {
+  try {
+    const d = await db();
+    return await new Promise((res, rej) => {
+      const out = new Map(); const tx = d.transaction(store, 'readonly');
+      const c = tx.objectStore(store).openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out.set(cur.key, cur.value); cur.continue(); } };
+      tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { return new Map(); }
+}
+const idel = (s, k) => idb(s, 'readwrite', st => { st.delete(k); });
+
+// ---------- Parsing ----------
+function projectOf(cwd) {
+  if (!cwd) return '(desconhecido)';
+  if (cwd.includes('scratch-workspaces')) return 'Sem pasta';
+  const base = cwd.split(/[\\/]\.claude[\\/]worktrees/)[0].replace(/[\\/]+$/, '');
+  const parts = base.split(/[\\/]/);
+  return parts[parts.length - 1] || base;
+}
+// rec: [id, tsMillis, model, project, sessionId, input, output, cacheWrite, cacheRead, cacheWrite5m, cacheWrite1h, fast]
+function handleLine(line, recs) {
+  if (line.indexOf('"usage"') < 0 || line.indexOf('"type":"assistant"') < 0) return;
+  let d; try { d = JSON.parse(line); } catch (e) { return; }
+  if (d.type !== 'assistant' || !d.message || !d.message.usage || !d.timestamp) return;
+  const m = d.message, u = m.usage, model = m.model || '?';
+  if (model === '<synthetic>') return;
+  recs.push([m.id || d.uuid, Date.parse(d.timestamp), model.replace(/^claude-/, ''), projectOf(d.cwd), d.sessionId || '',
+    u.input_tokens || 0, u.output_tokens || 0, u.cache_creation_input_tokens || 0, u.cache_read_input_tokens || 0,
+    (u.cache_creation && u.cache_creation.ephemeral_5m_input_tokens) || 0, (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0,
+    u.speed === 'fast' || m.speed === 'fast' ? 1 : 0]);
+}
+async function parseFile(file) {
+  const recs = [];
+  const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let start = 0, idx;
+    while ((idx = buf.indexOf('\n', start)) >= 0) { handleLine(buf.slice(start, idx), recs); start = idx + 1; }
+    buf = buf.slice(start);
+  }
+  if (buf) handleLine(buf, recs);
+  return recs;
+}
+
+// ---------- Scan ----------
+let dirHandle = null;
+let RECS = [];
+let lastScan = null;
+
+async function* walk(dir, path) {
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === 'directory') yield* walk(h, path + name + '/');
+    else if (name.endsWith('.jsonl')) yield { path: path + name, get: () => h.getFile() };
+  }
+}
+function setBusy(on, msg) {
+  $('btn-folder').disabled = on; $('btn-refresh').disabled = on;
+  $('progress').hidden = !on;
+  if (msg) $('status').textContent = msg;
+}
+async function scan(entries) {
+  setBusy(true, 'A procurar ficheiros…');
+  const list = [];
+  for await (const e of entries) list.push(e);
+  const cache = await iall('files');
+  const seen = new Set();
+  let read = 0, reused = 0, done = 0;
+  const bar = $('progress').firstElementChild;
+  for (const e of list) {
+    seen.add(e.path);
+    let file; try { file = await e.get(); } catch (err) { done++; continue; }
+    const c = cache.get(e.path);
+    if (!c || c.size !== file.size || c.mtime !== file.lastModified) {
+      const recs = await parseFile(file);
+      const v = { size: file.size, mtime: file.lastModified, recs };
+      cache.set(e.path, v); await iset('files', e.path, v); read++;
+    } else reused++;
+    done++;
+    if (done % 5 === 0 || done === list.length) {
+      bar.style.width = (done / list.length * 100) + '%';
+      $('status').textContent = `A ler ${done} de ${list.length} ficheiros…`;
+    }
+  }
+  for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); await idel('files', k); }
+  lastScan = Date.now();
+  await iset('meta', 'lastScan', lastScan);
+  build(cache);
+  setBusy(false);
+  $('status').textContent = `Atualizado agora · ${list.length} ficheiros (${read} lidos, ${reused} da cache)`;
+}
+function build(cache) {
+  const byId = new Map();
+  for (const v of cache.values()) for (const r of v.recs) {
+    const p = byId.get(r[0]);
+    if (!p || r[6] >= p[6]) byId.set(r[0], r);
+  }
+  RECS = [...byId.values()].filter(r => !isNaN(r[1]));
+  $('empty').hidden = RECS.length > 0;
+  $('content').hidden = RECS.length === 0;
+  render();
+}
+
+$('btn-folder').addEventListener('click', async () => {
+  if (window.showDirectoryPicker) {
+    try { dirHandle = await window.showDirectoryPicker({ id: 'claude-projects', mode: 'read' }); }
+    catch (e) { return; }
+    await iset('meta', 'dir', dirHandle);
+    $('btn-refresh').hidden = false;
+    await scan(walk(dirHandle, ''));
+  } else {
+    $('folder-input').click();
+  }
+});
+$('folder-input').addEventListener('change', async (ev) => {
+  const files = [...ev.target.files].filter(f => f.name.endsWith('.jsonl'));
+  async function* gen() { for (const f of files) yield { path: f.webkitRelativePath.split('/').slice(1).join('/'), get: async () => f }; }
+  await scan(gen());
+});
+$('btn-refresh').addEventListener('click', async () => {
+  if (!dirHandle) return;
+  try {
+    let p = await dirHandle.queryPermission({ mode: 'read' });
+    if (p !== 'granted') p = await dirHandle.requestPermission({ mode: 'read' });
+    if (p !== 'granted') { $('status').textContent = 'Sem permissão para ler a pasta. Escolhe-a de novo.'; return; }
+  } catch (e) { $('status').textContent = 'A pasta já não está disponível. Escolhe-a de novo.'; return; }
+  await scan(walk(dirHandle, ''));
+});
+
+// ---------- State ----------
+const state = { period: 0, hmetric: 'msgs', win: 3, dmetric: 'cost', sortK: 'cost', sortDir: -1, q: '' };
+function segment(id, key, cast) {
+  $(id).querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    $(id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    state[key] = cast(b.dataset[Object.keys(b.dataset)[0]]);
+    render();
+  }));
+}
+segment('period', 'period', Number);
+segment('hmetric', 'hmetric', String);
+segment('dmetric', 'dmetric', String);
+$('win').addEventListener('change', () => { state.win = Number($('win').value); render(); });
+$('proj-search').addEventListener('input', () => { state.q = $('proj-search').value.trim().toLowerCase(); renderProjects(); });
+document.querySelectorAll('#proj-table th button').forEach(b => b.addEventListener('click', () => {
+  const k = b.parentElement.dataset.k;
+  if (state.sortK === k) state.sortDir = -state.sortDir; else { state.sortK = k; state.sortDir = k === 'projeto' ? 1 : -1; }
+  document.querySelectorAll('#proj-table th').forEach(th => th.removeAttribute('aria-sort'));
+  b.parentElement.setAttribute('aria-sort', state.sortDir > 0 ? 'ascending' : 'descending');
+  renderProjects();
+}));
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+// ---------- Aggregation ----------
+const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const tot = (r) => r[5] + r[6] + r[7] + r[8];
+let A = null;
+function aggregate() {
+  const since = state.period ? Date.now() - state.period * 86400000 : -Infinity;
+  const recs = RECS.filter(r => r[1] >= since);
+  const a = { input: 0, output: 0, cw: 0, cr: 0, msgs: recs.length, days: new Map(), models: new Map(), projects: new Map(),
+    cost: 0, costParts: [0, 0, 0, 0], unpriced: new Map(),
+    hourMsgs: new Array(24).fill(0), hourTok: new Array(24).fill(0),
+    heatMsgs: Array.from({ length: 7 }, () => new Array(24).fill(0)), heatTok: Array.from({ length: 7 }, () => new Array(24).fill(0)),
+    wdDays: Array.from({ length: 7 }, () => new Set()) };
+  for (const r of recs) {
+    a.input += r[5]; a.output += r[6]; a.cw += r[7]; a.cr += r[8];
+    const t = tot(r), d = new Date(r[1]), dk = dayKey(r[1]), h = d.getHours(), wd = (d.getDay() + 6) % 7;
+    const cp = costParts(r), c = cp ? cp[0] + cp[1] + cp[2] + cp[3] : 0;
+    if (cp) { a.cost += c; cp.forEach((v, i) => a.costParts[i] += v); }
+    else a.unpriced.set(r[2], (a.unpriced.get(r[2]) || 0) + t);
+    let day = a.days.get(dk); if (!day) a.days.set(dk, day = new Map());
+    const dm = day.get(r[2]) || { total: 0, novos: 0, output: 0, cost: 0 };
+    dm.total += t; dm.novos += r[5] + r[6] + r[7]; dm.output += r[6]; dm.cost += c; day.set(r[2], dm);
+    const m = a.models.get(r[2]) || { total: 0, msgs: 0, cost: 0 }; m.total += t; m.msgs++; m.cost += c; a.models.set(r[2], m);
+    const p = a.projects.get(r[3]) || { projeto: r[3], total: 0, output: 0, msgs: 0, cost: 0, sess: new Set(), ultimo: 0 };
+    p.total += t; p.output += r[6]; p.msgs++; p.cost += c; p.sess.add(r[4]); p.ultimo = Math.max(p.ultimo, r[1]); a.projects.set(r[3], p);
+    a.hourMsgs[h]++; a.hourTok[h] += t; a.heatMsgs[wd][h]++; a.heatTok[wd][h] += t; a.wdDays[wd].add(dk);
+  }
+  a.total = a.input + a.output + a.cw + a.cr;
+  A = a;
+}
+
+// ---------- Hour ranges ----------
+function windowSum(arr, s, k) { let x = 0; for (let j = 0; j < k; j++) x += arr[(s + j) % 24]; return x; }
+function pauseRun(arr) {
+  const max = Math.max(...arr); if (!max) return null;
+  const thr = max * 0.05, quiet = (h) => arr[(h + 24) % 24] <= thr;
+  let best = null;
+  for (let s = 0; s < 24; s++) {
+    if (!quiet(s) || quiet(s - 1)) continue;
+    let len = 0; while (len < 24 && quiet(s + len)) len++;
+    if (!best || len > best.len) best = { s, len, sum: windowSum(arr, s, len) };
+  }
+  return best;
+}
+function ranges(arr, k) {
+  const total = arr.reduce((x, y) => x + y, 0); if (!total) return null;
+  let peak = null;
+  for (let s = 0; s < 24; s++) { const v = windowSum(arr, s, k); if (!peak || v > peak.sum) peak = { s, len: k, sum: v }; }
+  const pause = pauseRun(arr);
+  const inPause = (h) => pause && ((h - pause.s + 24) % 24) < pause.len;
+  let weak = null;
+  for (let s = 0; s < 24; s++) {
+    let ok = true; for (let j = 0; j < k; j++) if (inPause(s + j)) { ok = false; break; }
+    if (!ok) continue;
+    const v = windowSum(arr, s, k); if (!weak || v < weak.sum) weak = { s, len: k, sum: v };
+  }
+  return { total, peak, weak, pause };
+}
+
+// ---------- SVG helpers ----------
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function newSvg(box, W, H) { box.textContent = ''; const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%' }); box.appendChild(s); return s; }
+function textW(svg, str, size) { const t = svgEl('text', { 'font-size': size }, str); svg.appendChild(t); const w = t.getComputedTextLength(); t.remove(); return w; }
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function tip(box) { const t = document.createElement('div'); t.className = 'tip'; t.hidden = true; box.appendChild(t); return t; }
+function placeTip(t, box, px, py) {
+  t.hidden = false; const w = t.offsetWidth, bw = box.clientWidth;
+  t.style.left = Math.max(0, Math.min(bw - w, px + 14 + w > bw ? px - w - 14 : px + 14)) + 'px';
+  t.style.top = Math.max(0, py) + 'px';
+}
+function tipLines(t, head, lines) {
+  t.textContent = '';
+  const d = document.createElement('div'); d.className = 'd'; d.textContent = head; t.appendChild(d);
+  for (const [color, name, val] of lines) {
+    const l = document.createElement('div'); l.className = 'l';
+    if (color) { const i = document.createElement('i'); i.style.background = color; l.appendChild(i); }
+    l.appendChild(document.createTextNode(name));
+    const b = document.createElement('b'); b.textContent = val; l.appendChild(b); t.appendChild(l);
+  }
+}
+
+// ---------- Render ----------
+function render() {
+  if (!RECS.length) return;
+  aggregate();
+  const a = A;
+  $('k-total').textContent = big(a.total);
+  $('k-novos').textContent = big(a.input + a.output + a.cw);
+  $('k-output').textContent = big(a.output);
+  $('k-msgs').textContent = big(a.msgs);
+  $('k-dias').textContent = `${a.days.size} dias com uso`;
+  $('k-cache').textContent = a.total ? fmtP.format(a.cr / a.total) : '—';
+  $('k-cost').textContent = usd(a.cost);
+  $('k-cost-sub').textContent = `${usd(a.cost / Math.max(1, a.days.size))} por dia ativo`;
+  const un = [...a.unpriced.entries()];
+  $('unpriced').hidden = !un.length;
+  $('unpriced').textContent = un.length ? `Sem preço conhecido (não entram no custo): ${un.map(([m, v]) => `${m} (${fmtC.format(v)} tokens)`).join(', ')}.` : '';
+  renderHours(); renderDays(); renderModels(); renderMix(); renderProjects();
+}
+
+function renderHours() {
+  const a = A, msgs = state.hmetric === 'msgs';
+  const arr = msgs ? a.hourMsgs : a.hourTok, k = state.win;
+  const unit = msgs ? 'respostas' : 'tokens';
+  const fmt = msgs ? (v) => fmtI.format(Math.round(v)) : (v) => fmtC.format(v);
+  $('h-note').textContent = msgs
+    ? 'Respostas do modelo por hora local. Uma resposta é um passo do Claude (texto ou chamada de ferramenta), por isso mede bem quando estás a trabalhar.'
+    : 'Tokens processados por hora local. Conversas longas pesam mais, por isso este valor mostra quando o uso é mais pesado.';
+  $('wd-col').textContent = msgs ? 'Respostas' : 'Tokens';
+  const R = ranges(arr, k), nd = Math.max(1, a.days.size);
+  if (!R) { ['r-peak', 'r-weak', 'r-pause'].forEach(id => $(id).textContent = '—'); return; }
+  $('r-peak').textContent = rangeLabel(R.peak.s, k);
+  $('r-peak-sub').textContent = `${fmtP.format(R.peak.sum / R.total)} das ${unit} · ${fmt(R.peak.sum / nd)} por dia ativo`;
+  if (R.weak) {
+    $('r-weak').textContent = rangeLabel(R.weak.s, k);
+    $('r-weak-sub').textContent = `${fmtP.format(R.weak.sum / R.total)} das ${unit}, fora do período sem trabalho`;
+  } else { $('r-weak').textContent = '—'; $('r-weak-sub').textContent = 'Janela maior do que as horas ativas'; }
+  if (R.pause) {
+    $('r-pause').textContent = rangeLabel(R.pause.s, R.pause.len);
+    $('r-pause-sub').textContent = `${R.pause.len} h seguidas com menos de 5% da hora de pico`;
+  } else { $('r-pause').textContent = '—'; $('r-pause-sub').textContent = 'Há atividade em todas as horas'; }
+
+  // hour bars
+  const box = $('chart-hours'), W = Math.max(320, box.clientWidth), H = 220;
+  const svg = newSvg(box, W, H);
+  const ymax = niceMax(Math.max(...arr)), ticks = [0, ymax / 2, ymax];
+  const left = Math.ceil(textW(svg, fmt(ymax), 11)) + 10, right = 4, top = 10, bottom = 22;
+  const cw = (W - left - right) / 24, y = (v) => top + (H - top - bottom) * (1 - v / ymax);
+  const inR = (r, h) => r && ((h - r.s + 24) % 24) < r.len;
+  const band = (r, fill) => {
+    if (!r) return;
+    for (let j = 0; j < r.len; j++) { const h = (r.s + j) % 24; svg.appendChild(svgEl('rect', { x: left + h * cw, y: top, width: cw, height: H - top - bottom, fill })); }
+  };
+  band(R.pause, 'var(--pause-soft)'); band(R.weak, 'var(--weak-soft)'); band(R.peak, 'var(--accent-soft)');
+  for (const t of ticks) {
+    svg.appendChild(svgEl('line', { x1: left, x2: W - right, y1: y(t), y2: y(t), stroke: 'var(--line)' }));
+    svg.appendChild(svgEl('text', { x: left - 6, y: y(t), dy: '0.32em', 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, fmt(t)));
+  }
+  const labelEvery = cw < 22 ? 3 : cw < 34 ? 2 : 1;
+  for (let h = 0; h < 24; h++) {
+    const color = inR(R.peak, h) ? 'var(--accent)' : inR(R.weak, h) ? 'var(--weak)' : 'var(--pause)';
+    const bh = (H - top - bottom) * (arr[h] / ymax);
+    svg.appendChild(svgEl('rect', { x: left + h * cw + cw * .18, y: y(arr[h]), width: cw * .64, height: Math.max(0, bh), rx: 3, fill: color }));
+    if (h % labelEvery === 0) svg.appendChild(svgEl('text', { x: left + h * cw + cw / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, String(h).padStart(2, '0')));
+  }
+  const t = tip(box);
+  const ov = svgEl('rect', { x: left, y: 0, width: W - left - right, height: H, fill: 'transparent' }); svg.appendChild(ov);
+  ov.addEventListener('mousemove', (ev) => {
+    const rect = svg.getBoundingClientRect(), sx = W / rect.width;
+    const h = Math.max(0, Math.min(23, Math.floor(((ev.clientX - rect.left) * sx - left) / cw)));
+    tipLines(t, `${hh(h)}–${hh(h + 1)}`, [[null, unit, fmt(arr[h])], [null, 'média por dia ativo', fmt(arr[h] / nd)], [null, 'do total', fmtP.format(arr[h] / R.total)]]);
+    placeTip(t, box, (left + h * cw + cw / 2) / sx, 4);
+  });
+  ov.addEventListener('mouseleave', () => { t.hidden = true; });
+
+  // heatmap
+  const hm = msgs ? a.heatMsgs : a.heatTok;
+  const hb = $('chart-heat'), HW = Math.max(300, hb.clientWidth);
+  const hsvg = newSvg(hb, HW, 10);
+  const hl = Math.ceil(Math.max(...DAYS.map(d => textW(hsvg, d, 11)))) + 8;
+  const c = (HW - hl) / 24, ch = Math.max(16, Math.min(26, c)), HH = 6 + ch * 7 + 20;
+  hsvg.setAttribute('viewBox', `0 0 ${HW} ${HH}`);
+  const hmax = Math.max(1, ...hm.flat());
+  DAYS.forEach((d, i) => hsvg.appendChild(svgEl('text', { x: 0, y: 6 + i * ch + ch / 2, dy: '0.32em', 'font-size': 11, fill: 'var(--muted)' }, d)));
+  [0, 6, 12, 18].forEach(h => hsvg.appendChild(svgEl('text', { x: hl + h * c + c / 2, y: HH - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, String(h).padStart(2, '0'))));
+  const ht = tip(hb);
+  for (let wd = 0; wd < 7; wd++) for (let h = 0; h < 24; h++) {
+    const v = hm[wd][h];
+    const r = svgEl('rect', { x: hl + h * c + 1, y: 6 + wd * ch + 1, width: Math.max(1, c - 2), height: ch - 2, rx: 3, fill: 'var(--accent)', 'fill-opacity': v ? (0.08 + 0.92 * Math.sqrt(v / hmax)).toFixed(3) : 0.04 });
+    r.addEventListener('mouseenter', () => {
+      tipLines(ht, `${DAYS_LONG[wd]}, ${hh(h)}–${hh(h + 1)}`, [[null, unit, fmt(v)]]);
+      const rect = hsvg.getBoundingClientRect(), sx = HW / rect.width;
+      placeTip(ht, hb, (hl + (h + 1) * c) / sx, (6 + wd * ch) / sx - 4);
+    });
+    r.addEventListener('mouseleave', () => { ht.hidden = true; });
+    hsvg.appendChild(r);
+  }
+
+  // per weekday table
+  const tb = document.querySelector('#wd-table tbody'); tb.textContent = '';
+  for (let wd = 0; wd < 7; wd++) {
+    const tr = tb.insertRow(); const RR = ranges(hm[wd], k);
+    tr.insertCell().textContent = DAYS_LONG[wd];
+    tr.insertCell().textContent = RR ? rangeLabel(RR.peak.s, k) : '—';
+    tr.insertCell().textContent = RR && RR.weak ? rangeLabel(RR.weak.s, k) : '—';
+    const td = tr.insertCell(); td.className = 'hide-n'; td.textContent = RR ? fmt(RR.total) : '0';
+  }
+}
+
+function modelColors() {
+  const ms = [...A.models.entries()].sort((x, y) => y[1].total - x[1].total).map(e => e[0]);
+  const c = {}; ms.forEach((m, i) => c[m] = SERIES[i % SERIES.length]); return { ms, c };
+}
+
+function renderDays() {
+  const a = A, key = state.dmetric, { ms, c } = modelColors();
+  const fmtV = key === 'cost' ? usd : (v) => fmtC.format(v);
+  $('day-title').textContent = key === 'cost' ? 'Custo por dia e modelo' : 'Tokens por dia e modelo';
+  const lg = $('legend-day'); lg.textContent = '';
+  for (const m of ms) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = c[m]; s.append(i, document.createTextNode(m)); lg.appendChild(s); }
+  const keys = [...a.days.keys()].sort();
+  if (!keys.length) { $('chart-day').textContent = ''; return; }
+  const start = new Date(keys[0] + 'T00:00'), end = new Date(keys[keys.length - 1] + 'T00:00');
+  const all = []; for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) all.push(dayKey(d.getTime()));
+  const sums = all.map(k => { const day = a.days.get(k); return day ? ms.reduce((s, m) => s + (day.get(m)?.[key] || 0), 0) : 0; });
+  const box = $('chart-day'), W = Math.max(320, box.clientWidth), H = 260;
+  const svg = newSvg(box, W, H);
+  const ymax = niceMax(Math.max(...sums)), ticks = [0, ymax / 4, ymax / 2, ymax * 3 / 4, ymax];
+  const left = Math.ceil(Math.max(...ticks.map(t => textW(svg, fmtV(t), 11)))) + 10, right = 4, top = 8, bottom = 22;
+  const step = (W - left - right) / all.length, bw = Math.max(1, Math.min(32, step * .78));
+  const y = (v) => top + (H - top - bottom) * (1 - v / ymax);
+  for (const t of ticks) {
+    svg.appendChild(svgEl('line', { x1: left, x2: W - right, y1: y(t), y2: y(t), stroke: 'var(--line)' }));
+    svg.appendChild(svgEl('text', { x: left - 6, y: y(t), dy: '0.32em', 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, fmtV(t)));
+  }
+  const df = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
+  const every = Math.max(1, Math.ceil(all.length / Math.max(2, Math.floor((W - left) / 64))));
+  all.forEach((k, i) => {
+    const x = left + i * step + (step - bw) / 2, day = a.days.get(k);
+    let acc = 0;
+    if (day) for (const m of ms) {
+      const v = day.get(m)?.[key] || 0; if (!v) continue;
+      svg.appendChild(svgEl('rect', { x, y: y(acc + v), width: bw, height: Math.max(0, y(acc) - y(acc + v)), fill: c[m] }));
+      acc += v;
+    }
+    if (i % every === 0) svg.appendChild(svgEl('text', { x: left + i * step + step / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, df.format(new Date(k + 'T00:00'))));
+  });
+  const t = tip(box);
+  const hl = svgEl('rect', { y: top, height: H - top - bottom, fill: 'var(--fg)', opacity: 0.06, visibility: 'hidden', 'pointer-events': 'none' }); svg.appendChild(hl);
+  const ov = svgEl('rect', { x: left, y: 0, width: W - left - right, height: H, fill: 'transparent' }); svg.appendChild(ov);
+  const dfl = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: 'numeric', month: 'short' });
+  ov.addEventListener('mousemove', (ev) => {
+    const rect = svg.getBoundingClientRect(), sx = W / rect.width;
+    const i = Math.max(0, Math.min(all.length - 1, Math.floor(((ev.clientX - rect.left) * sx - left) / step)));
+    const k = all[i], day = a.days.get(k);
+    hl.setAttribute('x', left + i * step); hl.setAttribute('width', step); hl.setAttribute('visibility', 'visible');
+    const lines = day ? ms.filter(m => day.get(m)?.[key]).map(m => [c[m], m, fmtV(day.get(m)[key])]) : [];
+    tipLines(t, `${dfl.format(new Date(k + 'T00:00'))} · ${fmtV(sums[i])}`, lines);
+    placeTip(t, box, (left + i * step + step / 2) / sx, 4);
+  });
+  ov.addEventListener('mouseleave', () => { t.hidden = true; hl.setAttribute('visibility', 'hidden'); });
+}
+
+function renderModels() {
+  const { c } = modelColors(), a = A;
+  const ms = [...a.models.keys()].sort((x, y) => a.models.get(y).cost - a.models.get(x).cost);
+  const box = $('chart-models'), W = Math.max(300, box.clientWidth), rh = 30, H = ms.length * rh + 4;
+  const svg = newSvg(box, W, H);
+  const lab = (m) => { const o = a.models.get(m); return priceFor(m) ? `${usd(o.cost)} · ${fmtP.format(o.cost / (a.cost || 1))} · ${fmtC.format(o.total)} tok` : `sem preço · ${fmtC.format(o.total)} tok`; };
+  const lw = Math.ceil(Math.max(0, ...ms.map(m => textW(svg, m, 12)))) + 12;
+  const rw = Math.ceil(Math.max(0, ...ms.map(m => textW(svg, lab(m), 12)))) + 10;
+  const max = Math.max(1e-9, ...ms.map(m => a.models.get(m).cost)), span = Math.max(10, W - lw - rw);
+  ms.forEach((m, i) => {
+    const v = a.models.get(m).cost, w = Math.max(2, v / max * span), y0 = i * rh + 4;
+    svg.appendChild(svgEl('text', { x: 0, y: y0 + 11, dy: '0.32em', 'font-size': 12, fill: 'var(--fg)' }, m));
+    svg.appendChild(svgEl('rect', { x: lw, y: y0 + 2, width: w, height: 18, rx: 4, fill: c[m] }));
+    svg.appendChild(svgEl('text', { x: lw + w + 6, y: y0 + 11, dy: '0.32em', 'font-size': 12, fill: 'var(--muted)' }, lab(m)));
+  });
+}
+
+function renderMix() {
+  const a = A, cp = a.costParts;
+  const parts = [['Leitura de cache', a.cr, cp[3], SERIES[0]], ['Escrita de cache', a.cw, cp[2], SERIES[1]], ['Output', a.output, cp[1], SERIES[2]], ['Input sem cache', a.input, cp[0], SERIES[3]]];
+  const box = $('chart-mix'); box.textContent = '';
+  const pct = (sh) => sh > 0 && sh < 0.001 ? '<0,1%' : fmtP.format(sh);
+  const mkBar = (label, idx, sum) => {
+    const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-bottom:10px';
+    const l = document.createElement('span'); l.style.cssText = 'font-size:12px;color:var(--muted)'; l.textContent = label;
+    const bar = document.createElement('div'); bar.style.cssText = 'display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--bg)';
+    for (const p of parts) { const seg = document.createElement('div'); seg.style.cssText = `width:${sum ? p[idx] / sum * 100 : 0}%;background:${p[3]}`; bar.appendChild(seg); }
+    wrap.append(l, bar); return wrap;
+  };
+  const leg = document.createElement('div'); leg.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:10px;margin-top:4px;font-size:12px';
+  for (const [n, v, cv, col] of parts) {
+    const it = document.createElement('div'); it.style.cssText = 'display:flex;flex-direction:column;gap:2px';
+    const l = document.createElement('span'); l.style.cssText = 'color:var(--muted);display:inline-flex;align-items:center;gap:6px';
+    const i = document.createElement('i'); i.style.cssText = `width:8px;height:8px;border-radius:2px;display:inline-block;background:${col}`;
+    l.append(i, document.createTextNode(n));
+    const b = document.createElement('b'); b.style.cssText = 'font-size:14px;font-weight:600;font-variant-numeric:tabular-nums';
+    b.textContent = `${usd(cv)} · ${pct(a.cost ? cv / a.cost : 0)} do custo`;
+    const s = document.createElement('span'); s.style.cssText = 'color:var(--muted);font-variant-numeric:tabular-nums';
+    s.textContent = `${fmtC.format(v)} tokens · ${pct(a.total ? v / a.total : 0)}`;
+    it.append(l, b, s); leg.appendChild(it);
+  }
+  box.append(mkBar('Tokens', 1, a.total), mkBar('Custo', 2, a.cost), leg);
+}
+
+function renderPrices() {
+  const tb = document.querySelector('#price-table tbody'); tb.textContent = '';
+  const p$ = (v) => '$' + new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 3 }).format(v);
+  for (const p of PRICES) {
+    const tr = tb.insertRow();
+    tr.insertCell().textContent = p[0];
+    for (let i = 1; i <= 5; i++) tr.insertCell().textContent = p$(p[i]);
+  }
+}
+renderPrices();
+
+function renderProjects() {
+  if (!A) return;
+  const tb = document.querySelector('#proj-table tbody'); tb.textContent = '';
+  let rows = [...A.projects.values()].map(p => ({ ...p, sessoes: p.sess.size }));
+  const max = Math.max(1e-9, ...rows.map(r => r.cost));
+  if (state.q) rows = rows.filter(r => r.projeto.toLowerCase().includes(state.q));
+  const k = state.sortK, d = state.sortDir;
+  rows.sort((x, y) => (x[k] < y[k] ? -1 : x[k] > y[k] ? 1 : 0) * d);
+  const df = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
+  for (const r of rows) {
+    const tr = tb.insertRow();
+    tr.insertCell().textContent = r.projeto;
+    const c = tr.insertCell(); const b = document.createElement('span'); b.className = 'bar'; b.style.width = Math.max(2, r.cost / max * 80) + 'px';
+    c.append(b, document.createTextNode(usd(r.cost)));
+    tr.insertCell().textContent = fmtC.format(r.total);
+    tr.insertCell().textContent = fmtC.format(r.output);
+    const m = tr.insertCell(); m.className = 'hide-n'; m.textContent = fmtI.format(r.msgs);
+    const s = tr.insertCell(); s.className = 'hide-n'; s.textContent = fmtI.format(r.sessoes);
+    const u = tr.insertCell(); u.className = 'hide-n'; u.textContent = df.format(new Date(r.ultimo));
+  }
+}
+
+// ---------- Boot ----------
+(async () => {
+  const cache = await iall('files');
+  const ls = await iget('meta', 'lastScan');
+  if (cache.size) {
+    build(cache);
+    if (ls) $('status').textContent = `Última leitura: ${new Date(ls).toLocaleString('pt-PT')} · clica em Atualizar para ler ficheiros novos`;
+  }
+  const h = await iget('meta', 'dir');
+  if (h && h.queryPermission) {
+    dirHandle = h; $('btn-refresh').hidden = false;
+    try { if (await h.queryPermission({ mode: 'read' }) === 'granted') await scan(walk(h, '')); } catch (e) {}
+  }
+})();
+})();
+</script>
+</body>
+</html>
