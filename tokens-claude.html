@@ -128,6 +128,38 @@ tailwind.config = {
       <div class="tile"><span class="lbl">Cache lida</span><span class="big" id="k-cache">—</span><span class="sub">dos tokens processados</span></div>
     </section>
 
+    <section class="card" id="tempo">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-xl font-semibold">Quanto custa uma hora tua com AI</h2>
+        <span class="text-xs text-muted" id="t-rate-label">—</span>
+      </div>
+      <form class="grid gap-3 text-xs" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))" id="t-form">
+        <label class="flex flex-col gap-1 text-muted" for="t-salary">Salário bruto mensal (€)
+          <input id="t-salary" type="number" min="0" step="50" value="1800" class="rounded-full border border-line bg-bg px-3 py-1.5 text-[13px] text-fg tabular-nums">
+        </label>
+        <label class="flex flex-col gap-1 text-muted" for="t-months">Salários por ano
+          <input id="t-months" type="number" min="1" max="16" step="1" value="14" class="rounded-full border border-line bg-bg px-3 py-1.5 text-[13px] text-fg tabular-nums">
+        </label>
+        <label class="flex flex-col gap-1 text-muted" for="t-hours">Horas por semana
+          <input id="t-hours" type="number" min="1" max="80" step="1" value="40" class="rounded-full border border-line bg-bg px-3 py-1.5 text-[13px] text-fg tabular-nums">
+        </label>
+        <label class="flex flex-col gap-1 text-muted" for="t-speed">Rapidez com AI (×)
+          <input id="t-speed" type="number" min="1" max="20" step="0.25" value="2" class="rounded-full border border-line bg-bg px-3 py-1.5 text-[13px] text-fg tabular-nums">
+        </label>
+        <label class="flex flex-col gap-1 text-muted" for="t-fx">1 USD em €
+          <input id="t-fx" type="number" min="0" step="0.01" value="0.86" class="rounded-full border border-line bg-bg px-3 py-1.5 text-[13px] text-fg tabular-nums">
+        </label>
+      </form>
+      <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">
+        <div class="range bg-panel border border-line"><span class="tag text-muted">Horas ativas com AI</span><span class="big" id="t-active">—</span><span class="sub text-muted" id="t-active-sub">—</span></div>
+        <div class="range bg-coral text-onyx"><span class="tag">Custo por hora com AI</span><span class="big" id="t-hourly">—</span><span class="sub text-onyx/75" id="t-hourly-sub">—</span></div>
+        <div class="range bg-onyx text-mist dark:bg-bone dark:text-onyx"><span class="tag opacity-80">Custo real do trabalho</span><span class="big" id="t-real">—</span><span class="sub opacity-75" id="t-real-sub">—</span></div>
+        <div class="range bg-gold text-onyx"><span class="tag">Mesmo trabalho sem AI</span><span class="big" id="t-noai">—</span><span class="sub text-onyx/75" id="t-noai-sub">—</span></div>
+      </div>
+      <p class="max-w-[80ch] text-sm" id="t-verdict">—</p>
+      <p class="max-w-[80ch] text-xs text-muted">Horas ativas: junta as respostas de todas as sessões numa só linha do tempo e conta os intervalos com menos de 15 minutos sem resposta. Cada bloco isolado conta pelo menos 5 minutos. Sessões em paralelo não contam a dobrar. Custo por hora = salário × salários por ano ÷ (52 semanas × horas por semana), sem a TSU da empresa. "Sem AI" assume que o mesmo trabalho levaria as horas ativas × o fator de rapidez, que é uma estimativa tua.</p>
+    </section>
+
     <section class="card" id="horarios">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-display text-xl font-semibold">Horário de trabalho</h2>
@@ -208,6 +240,7 @@ tailwind.config = {
             <th data-k="cost" aria-sort="descending"><button type="button">Custo</button></th>
             <th data-k="total"><button type="button">Processados</button></th>
             <th data-k="output"><button type="button">Output</button></th>
+            <th data-k="hours" class="max-sm:hidden"><button type="button">Horas ativas</button></th>
             <th data-k="msgs" class="max-sm:hidden"><button type="button">Respostas</button></th>
             <th data-k="sessoes" class="max-sm:hidden"><button type="button">Sessões</button></th>
             <th data-k="ultimo" class="max-sm:hidden"><button type="button">Último uso</button></th>
@@ -458,6 +491,21 @@ let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTime
 // ---------- Aggregation ----------
 const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const tot = (r) => r[5] + r[6] + r[7] + r[8];
+const GAP_MS = 15 * 60000, MIN_BLOCK_MS = 5 * 60000;
+// horas ativas numa linha do tempo: soma dos blocos com pausas < 15 min, cada bloco com pelo menos 5 min
+function activeHours(ts) {
+  if (!ts.length) return 0;
+  ts.sort((x, y) => x - y);
+  let total = 0, start = ts[0], last = ts[0];
+  for (const t of ts) {
+    if (t - last > GAP_MS) { total += Math.max(last - start, MIN_BLOCK_MS); start = t; }
+    last = t;
+  }
+  total += Math.max(last - start, MIN_BLOCK_MS);
+  return total / 3600000;
+}
+const fmtH = (h) => h < 1 ? `${Math.round(h * 60)} min` : `${new Intl.NumberFormat('pt-PT', { maximumFractionDigits: h < 10 ? 1 : 0 }).format(h)} h`;
+const eur = (v) => new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: v < 100 ? 2 : 0 }).format(v);
 let A = null;
 function aggregate() {
   const since = state.period ? Date.now() - state.period * 86400000 : -Infinity;
@@ -477,11 +525,14 @@ function aggregate() {
     const dm = day.get(r[2]) || { total: 0, novos: 0, output: 0, cost: 0 };
     dm.total += t; dm.novos += r[5] + r[6] + r[7]; dm.output += r[6]; dm.cost += c; day.set(r[2], dm);
     const m = a.models.get(r[2]) || { total: 0, msgs: 0, cost: 0 }; m.total += t; m.msgs++; m.cost += c; a.models.set(r[2], m);
-    const p = a.projects.get(r[3]) || { projeto: r[3], total: 0, output: 0, msgs: 0, cost: 0, sess: new Set(), ultimo: 0 };
+    const p = a.projects.get(r[3]) || { projeto: r[3], total: 0, output: 0, msgs: 0, cost: 0, sess: new Set(), ultimo: 0, ts: [] };
+    p.ts.push(r[1]);
     p.total += t; p.output += r[6]; p.msgs++; p.cost += c; p.sess.add(r[4]); p.ultimo = Math.max(p.ultimo, r[1]); a.projects.set(r[3], p);
     a.hourMsgs[h]++; a.hourTok[h] += t; a.heatMsgs[wd][h]++; a.heatTok[wd][h] += t; a.wdDays[wd].add(dk);
   }
   a.total = a.input + a.output + a.cw + a.cr;
+  a.activeH = activeHours(recs.map(r => r[1]));
+  for (const p of a.projects.values()) { p.hours = activeHours(p.ts); p.ts = null; }
   A = a;
 }
 
@@ -557,7 +608,41 @@ function render() {
   const un = [...a.unpriced.entries()];
   $('unpriced').hidden = !un.length;
   $('unpriced').textContent = un.length ? `Sem preço conhecido (não entram no custo): ${un.map(([m, v]) => `${m} (${fmtC.format(v)} tokens)`).join(', ')}.` : '';
-  renderHours(); renderDays(); renderModels(); renderMix(); renderProjects();
+  renderTime(); renderHours(); renderDays(); renderModels(); renderMix(); renderProjects();
+}
+
+// ---------- Tempo e salário ----------
+const TIME_FIELDS = ['t-salary', 't-months', 't-hours', 't-speed', 't-fx'];
+try {
+  const saved = JSON.parse(localStorage.getItem('tokens-claude-tempo') || '{}');
+  for (const id of TIME_FIELDS) if (saved[id] != null) $(id).value = saved[id];
+} catch (e) {}
+$('t-form').addEventListener('submit', (e) => e.preventDefault());
+$('t-form').addEventListener('input', () => {
+  try { localStorage.setItem('tokens-claude-tempo', JSON.stringify(Object.fromEntries(TIME_FIELDS.map(id => [id, $(id).value])))); } catch (e) {}
+  if (A) renderTime();
+});
+function renderTime() {
+  const a = A, num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : d; };
+  const salary = num('t-salary', 0), months = num('t-months', 12), weekly = num('t-hours', 40), speed = num('t-speed', 1), fx = num('t-fx', 1);
+  const rate = salary * months / (52 * weekly);
+  const h = a.activeH, claudeEur = a.cost * fx;
+  const claudePerH = h ? claudeEur / h : 0;
+  const real = h * rate + claudeEur, noAi = h * speed * rate, diff = noAi - real;
+  $('t-rate-label').textContent = `Tu: ${eur(rate)}/h · ${fmtI.format(Math.round(52 * weekly / 12))} h por mês`;
+  $('t-active').textContent = fmtH(h);
+  $('t-active-sub').textContent = `${a.days.size} dias · média ${fmtH(h / Math.max(1, a.days.size))} por dia`;
+  $('t-hourly').textContent = `${eur(rate + claudePerH)}/h`;
+  $('t-hourly-sub').textContent = `${eur(rate)} teu + ${eur(claudePerH)} de Claude`;
+  $('t-real').textContent = eur(real);
+  $('t-real-sub').textContent = `${eur(h * rate)} de salário + ${eur(claudeEur)} de Claude`;
+  $('t-noai').textContent = eur(noAi);
+  $('t-noai-sub').textContent = `${fmtH(h * speed)} de engenheiro a ${eur(rate)}/h`;
+  let v;
+  if (!h) v = 'Sem atividade neste período.';
+  else if (diff >= 0) v = `Com AI, este trabalho custou ${eur(real)} em vez de ${eur(noAi)}: poupaste ${eur(diff)} (${fmtP.format(diff / noAi)}). O Claude compensa enquanto te poupar mais de ${fmtH(claudeEur / rate)} de trabalho, ou seja, a partir de ${new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 }).format(1 + claudePerH / rate)}× de rapidez.`;
+  else v = `Com AI, este trabalho custou ${eur(real)}, mais ${eur(-diff)} do que os ${eur(noAi)} que custaria sem AI. Ao preço da API, o Claude só compensa a partir de ${new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 }).format(1 + claudePerH / rate)}× de rapidez.`;
+  $('t-verdict').textContent = v;
 }
 
 function renderHours() {
@@ -773,6 +858,7 @@ function renderProjects() {
     const c = tr.insertCell(); const b = document.createElement('span'); b.className = 'bar'; b.style.width = Math.max(2, r.cost / max * 80) + 'px';
     c.append(b, document.createTextNode(usd(r.cost)));
     tr.insertCell().textContent = fmtC.format(r.total);
+    const hc = tr.insertCell(); hc.className = 'hide-n'; hc.textContent = fmtH(r.hours);
     tr.insertCell().textContent = fmtC.format(r.output);
     const m = tr.insertCell(); m.className = 'hide-n'; m.textContent = fmtI.format(r.msgs);
     const s = tr.insertCell(); s.className = 'hide-n'; s.textContent = fmtI.format(r.sessoes);
