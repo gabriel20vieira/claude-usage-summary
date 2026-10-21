@@ -233,16 +233,17 @@ tailwind.config = {
         <h2 class="font-display text-xl font-semibold">Preço por projeto</h2>
         <input type="search" id="proj-search" placeholder="Procurar projeto" aria-label="Procurar projeto" class="min-w-0 rounded-full border border-line bg-bg px-3.5 py-1.5 text-[13px] placeholder:text-muted">
       </div>
-      <p class="max-w-[80ch] text-xs text-muted">Preço com AI = as tuas horas ativas no projeto × a tua taxa horária + o custo do Claude em euros. "Sem AI" usa o fator de rapidez de cima. Usa os valores da secção "Quanto custa uma hora tua com AI". As horas de projetos trabalhados em paralelo somam mais do que o total geral.</p>
+      <p class="max-w-[80ch] text-xs text-muted">Preço com AI = as tuas horas ativas no projeto × a tua taxa horária + o custo do Claude em euros. "Sem AI" = horas × rapidez × taxa horária. Poupança = Sem AI − Preço com AI (a coral quando é negativa). Usa os valores da secção "Quanto custa uma hora tua com AI". As horas de projetos trabalhados em paralelo somam mais do que o total geral.</p>
       <div class="max-h-[480px] overflow-auto">
         <table class="tbl" id="proj-table">
           <thead><tr>
             <th data-k="projeto"><button type="button">Projeto</button></th>
             <th data-k="price" aria-sort="descending"><button type="button">Preço com AI</button></th>
-            <th data-k="claudeEur"><button type="button">Claude</button></th>
-            <th data-k="timeEur"><button type="button">Teu tempo</button></th>
+            <th data-k="noAi"><button type="button">Sem AI</button></th>
+            <th data-k="saving"><button type="button">Poupança</button></th>
             <th data-k="hours"><button type="button">Horas</button></th>
-            <th data-k="noAi" class="max-sm:hidden"><button type="button">Sem AI</button></th>
+            <th data-k="claudeEur" class="max-sm:hidden"><button type="button">Claude</button></th>
+            <th data-k="timeEur" class="max-sm:hidden"><button type="button">Teu tempo</button></th>
             <th data-k="total" class="max-sm:hidden"><button type="button">Tokens</button></th>
             <th data-k="msgs" class="max-sm:hidden"><button type="button">Respostas</button></th>
             <th data-k="ultimo" class="max-sm:hidden"><button type="button">Último uso</button></th>
@@ -622,7 +623,7 @@ try {
 $('t-form').addEventListener('submit', (e) => e.preventDefault());
 $('t-form').addEventListener('input', () => {
   try { localStorage.setItem('tokens-claude-tempo', JSON.stringify(Object.fromEntries(TIME_FIELDS.map(id => [id, $(id).value])))); } catch (e) {}
-  if (A) { renderTime(); renderProjects(); }
+  render();
 });
 function timeParams() {
   const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : d; };
@@ -854,7 +855,8 @@ function renderProjects() {
   const { speed, fx, rate } = timeParams();
   let rows = [...A.projects.values()].map(p => {
     const claudeEur = p.cost * fx, timeEur = p.hours * rate;
-    return { ...p, claudeEur, timeEur, price: claudeEur + timeEur, noAi: p.hours * speed * rate };
+    const price = claudeEur + timeEur, noAi = p.hours * speed * rate;
+    return { ...p, claudeEur, timeEur, price, noAi, saving: noAi - price };
   });
   const max = Math.max(1e-9, ...rows.map(r => r.price));
   if (state.q) rows = rows.filter(r => r.projeto.toLowerCase().includes(state.q));
@@ -868,10 +870,12 @@ function renderProjects() {
     const c = tr.insertCell(); const b = document.createElement('span'); b.className = 'bar'; b.style.width = Math.max(2, r.price / max * 80) + 'px';
     const v = document.createElement('b'); v.style.fontWeight = '600'; v.textContent = eur(r.price);
     c.append(b, v);
-    cell(tr, eur(r.claudeEur)).title = usd(r.cost) + ' ao preço da API';
-    cell(tr, eur(r.timeEur));
+    cell(tr, eur(r.noAi));
+    const sv = cell(tr, (r.saving >= 0 ? '+' : '−') + eur(Math.abs(r.saving)));
+    sv.style.color = r.saving >= 0 ? 'var(--fg)' : 'var(--accent)'; sv.style.fontWeight = '600';
     cell(tr, fmtH(r.hours));
-    const n = cell(tr, eur(r.noAi), true); n.style.color = r.noAi >= r.price ? 'var(--fg)' : 'var(--accent)';
+    cell(tr, eur(r.claudeEur), true).title = usd(r.cost) + ' ao preço da API';
+    cell(tr, eur(r.timeEur), true);
     cell(tr, fmtC.format(r.total), true);
     cell(tr, fmtI.format(r.msgs), true);
     cell(tr, df.format(new Date(r.ultimo)), true);
