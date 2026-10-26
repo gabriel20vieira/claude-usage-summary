@@ -47,6 +47,12 @@ tailwind.config = {
   }
 }
 </style>
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  .flash { animation: flash .7s ease-out; border-radius: 6px; }
+  @keyframes flash { from { box-shadow: 0 0 0 4px var(--accent-soft); background-color: var(--accent-soft); } to { box-shadow: 0 0 0 4px transparent; background-color: transparent; } }
+}
+</style>
 <style type="text/tailwindcss">
 @layer base {
   body { @apply bg-bg text-fg font-sans antialiased; font-size: 14px; }
@@ -120,7 +126,7 @@ tailwind.config = {
 
   <div id="content" class="contents" hidden>
     <section class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))" aria-label="Totais">
-      <div class="tile border-coral/60"><span class="lbl">Custo equivalente API</span><span class="big text-coral" id="k-cost">—</span><span class="sub" id="k-cost-sub">—</span></div>
+      <div class="tile border-coral/60"><span class="lbl">Custo do Claude (preço API)</span><span class="big text-coral" id="k-cost">—</span><span class="sub" id="k-cost-sub">—</span></div>
       <div class="tile"><span class="lbl">Tokens processados</span><span class="big" id="k-total">—</span><span class="sub">input + output + cache</span></div>
       <div class="tile"><span class="lbl">Tokens novos</span><span class="big" id="k-novos">—</span><span class="sub">sem leituras de cache</span></div>
       <div class="tile"><span class="lbl">Output gerado</span><span class="big" id="k-output">—</span><span class="sub">texto, código e raciocínio</span></div>
@@ -152,7 +158,7 @@ tailwind.config = {
       </form>
       <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">
         <div class="range bg-panel border border-line"><span class="tag text-muted">Horas ativas com AI</span><span class="big" id="t-active">—</span><span class="sub text-muted" id="t-active-sub">—</span></div>
-        <div class="range bg-coral text-onyx"><span class="tag">Custo por hora com AI</span><span class="big" id="t-hourly">—</span><span class="sub text-onyx/75" id="t-hourly-sub">—</span></div>
+        <div class="range bg-coral text-onyx"><span class="tag">Custo por hora entregue com AI</span><span class="big" id="t-hourly">—</span><span class="sub text-onyx/75" id="t-hourly-sub">—</span></div>
         <div class="range bg-onyx text-mist dark:bg-bone dark:text-onyx"><span class="tag opacity-80">Custo real do trabalho</span><span class="big" id="t-real">—</span><span class="sub opacity-75" id="t-real-sub">—</span></div>
         <div class="range bg-gold text-onyx"><span class="tag">Mesmo trabalho sem AI</span><span class="big" id="t-noai">—</span><span class="sub text-onyx/75" id="t-noai-sub">—</span></div>
       </div>
@@ -280,6 +286,11 @@ const DAYS_LONG = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 
 const SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'].map(v => `var(${v})`);
 const hh = (h) => String(h % 24).padStart(2, '0') + ':00';
 const rangeLabel = (s, len) => `${hh(s)}–${hh(s + len)}`;
+// custos em USD da API mostrados em € ao câmbio do formulário
+function money(vUsd) {
+  const v = vUsd * timeParams().fx;
+  return v >= 10000 ? fmtC.format(v) + ' €' : new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: v < 10 ? 2 : 0 }).format(v);
+}
 const usd = (v) => v >= 10000 ? '$' + fmtC.format(v) : '$' + new Intl.NumberFormat('pt-PT', { maximumFractionDigits: v < 10 ? 2 : 0 }).format(v);
 
 // ---------- Preços (USD por milhão de tokens, API Anthropic, outubro 2026) ----------
@@ -606,8 +617,8 @@ function render() {
   $('k-msgs').textContent = big(a.msgs);
   $('k-dias').textContent = `${a.days.size} dias com uso`;
   $('k-cache').textContent = a.total ? fmtP.format(a.cr / a.total) : '—';
-  $('k-cost').textContent = usd(a.cost);
-  $('k-cost-sub').textContent = `${usd(a.cost / Math.max(1, a.days.size))} por dia ativo`;
+  $('k-cost').textContent = money(a.cost);
+  $('k-cost-sub').textContent = `${money(a.cost / Math.max(1, a.days.size))} por dia ativo`;
   const un = [...a.unpriced.entries()];
   $('unpriced').hidden = !un.length;
   $('unpriced').textContent = un.length ? `Sem preço conhecido (não entram no custo): ${un.map(([m, v]) => `${m} (${fmtC.format(v)} tokens)`).join(', ')}.` : '';
@@ -621,10 +632,18 @@ try {
   for (const id of TIME_FIELDS) if (saved[id] != null) $(id).value = saved[id];
 } catch (e) {}
 $('t-form').addEventListener('submit', (e) => e.preventDefault());
-$('t-form').addEventListener('input', () => {
+const FLASH_IDS = ['k-cost', 'k-cost-sub', 't-rate-label', 't-hourly', 't-hourly-sub', 't-real', 't-real-sub', 't-noai', 't-noai-sub', 't-verdict'];
+function onTimeForm() {
   try { localStorage.setItem('tokens-claude-tempo', JSON.stringify(Object.fromEntries(TIME_FIELDS.map(id => [id, $(id).value])))); } catch (e) {}
+  const before = FLASH_IDS.map(id => $(id).textContent);
   render();
-});
+  FLASH_IDS.forEach((id, i) => {
+    const el = $(id); if (el.textContent === before[i]) return;
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  });
+}
+$('t-form').addEventListener('input', onTimeForm);
+$('t-form').addEventListener('change', onTimeForm);
 function timeParams() {
   const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : d; };
   const salary = num('t-salary', 0), months = num('t-months', 12), weekly = num('t-hours', 40), speed = num('t-speed', 1), fx = num('t-fx', 1);
@@ -638,8 +657,8 @@ function renderTime() {
   $('t-rate-label').textContent = `Tu: ${eur(rate)}/h · ${fmtI.format(Math.round(52 * weekly / 12))} h por mês`;
   $('t-active').textContent = fmtH(h);
   $('t-active-sub').textContent = `${a.days.size} dias · média ${fmtH(h / Math.max(1, a.days.size))} por dia`;
-  $('t-hourly').textContent = `${eur(rate + claudePerH)}/h`;
-  $('t-hourly-sub').textContent = `${eur(rate)} teu + ${eur(claudePerH)} de Claude`;
+  $('t-hourly').textContent = `${eur((rate + claudePerH) / speed)}/h`;
+  $('t-hourly-sub').textContent = `por hora de trabalho entregue · sem AI ${eur(rate)}/h · ao relógio ${eur(rate)} teu + ${eur(claudePerH)} de Claude`;
   $('t-real').textContent = eur(real);
   $('t-real-sub').textContent = `${eur(h * rate)} de salário + ${eur(claudeEur)} de Claude`;
   $('t-noai').textContent = eur(noAi);
@@ -747,7 +766,7 @@ function modelColors() {
 
 function renderDays() {
   const a = A, key = state.dmetric, { ms, c } = modelColors();
-  const fmtV = key === 'cost' ? usd : (v) => fmtC.format(v);
+  const fmtV = key === 'cost' ? money : (v) => fmtC.format(v);
   $('day-title').textContent = key === 'cost' ? 'Custo por dia e modelo' : 'Tokens por dia e modelo';
   const lg = $('legend-day'); lg.textContent = '';
   for (const m of ms) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = c[m]; s.append(i, document.createTextNode(m)); lg.appendChild(s); }
@@ -799,7 +818,7 @@ function renderModels() {
   const ms = [...a.models.keys()].sort((x, y) => a.models.get(y).cost - a.models.get(x).cost);
   const box = $('chart-models'), W = Math.max(300, box.clientWidth), rh = 30, H = ms.length * rh + 4;
   const svg = newSvg(box, W, H);
-  const lab = (m) => { const o = a.models.get(m); return priceFor(m) ? `${usd(o.cost)} · ${fmtP.format(o.cost / (a.cost || 1))} · ${fmtC.format(o.total)} tok` : `sem preço · ${fmtC.format(o.total)} tok`; };
+  const lab = (m) => { const o = a.models.get(m); return priceFor(m) ? `${money(o.cost)} · ${fmtP.format(o.cost / (a.cost || 1))} · ${fmtC.format(o.total)} tok` : `sem preço · ${fmtC.format(o.total)} tok`; };
   const lw = Math.ceil(Math.max(0, ...ms.map(m => textW(svg, m, 12)))) + 12;
   const rw = Math.ceil(Math.max(0, ...ms.map(m => textW(svg, lab(m), 12)))) + 10;
   const max = Math.max(1e-9, ...ms.map(m => a.models.get(m).cost)), span = Math.max(10, W - lw - rw);
@@ -830,7 +849,7 @@ function renderMix() {
     const i = document.createElement('i'); i.style.cssText = `width:8px;height:8px;border-radius:2px;display:inline-block;background:${col}`;
     l.append(i, document.createTextNode(n));
     const b = document.createElement('b'); b.style.cssText = 'font-size:14px;font-weight:600;font-variant-numeric:tabular-nums';
-    b.textContent = `${usd(cv)} · ${pct(a.cost ? cv / a.cost : 0)} do custo`;
+    b.textContent = `${money(cv)} · ${pct(a.cost ? cv / a.cost : 0)} do custo`;
     const s = document.createElement('span'); s.style.cssText = 'color:var(--muted);font-variant-numeric:tabular-nums';
     s.textContent = `${fmtC.format(v)} tokens · ${pct(a.total ? v / a.total : 0)}`;
     it.append(l, b, s); leg.appendChild(it);
