@@ -1,0 +1,17 @@
+{
+  "name": "claude-usage-summary",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "ui": "node scripts/build-ui.mjs",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "tailwindcss": "^3.4.17"
+  }
+}

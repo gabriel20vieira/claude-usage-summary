@@ -261,7 +261,7 @@ tailwind.config = {
 
     <details class="card" id="pricing">
       <summary class="cursor-pointer font-display text-xl font-semibold">Preços usados</summary>
-      <p class="max-w-[80ch] text-xs text-muted">Preços públicos da API Anthropic em dólares por milhão de tokens (outubro de 2026). O custo é o que estas chamadas custariam na API. Numa subscrição Pro ou Max pagas o valor fixo do plano, por isso aqui vês quanto uso tiras dela. Escrita de cache: 1,25× o input para 5 minutos e 2× para 1 hora. Modo rápido conta a dobrar.</p>
+      <p class="max-w-[80ch] text-xs text-muted">Preços públicos da API Anthropic em dólares por milhão de tokens (dezembro de 2026). O custo é o que estas chamadas custariam na API. Numa subscrição Pro ou Max pagas o valor fixo do plano, por isso aqui vês quanto uso tiras dela. Escrita de cache: 1,25× o input para 5 minutos e 2× para 1 hora. Modo rápido conta a dobrar.</p>
       <div class="overflow-x-auto">
         <table class="tbl" id="price-table">
           <thead><tr><th><span>Modelo</span></th><th><span>Input</span></th><th><span>Output</span></th><th><span>Cache 5 min</span></th><th><span>Cache 1 h</span></th><th><span>Leitura cache</span></th></tr></thead>
@@ -293,25 +293,36 @@ function money(vUsd) {
 }
 const usd = (v) => v >= 10000 ? '$' + fmtC.format(v) : '$' + new Intl.NumberFormat('pt-PT', { maximumFractionDigits: v < 10 ? 2 : 0 }).format(v);
 
-// ---------- Preços (USD por milhão de tokens, API Anthropic, outubro 2026) ----------
+// ---------- Preços (USD por milhão de tokens, API Anthropic, dezembro 2026) ----------
 // [prefixo do modelo, input, output, escrita cache 5 min, escrita cache 1 h, leitura cache]
 const PRICES = [
+  ['fable-5-2',  8,    40,   10,    16,   0.2],
+  ['mythos-5-2', 8,    40,   10,    16,   0.2],
   ['fable-5-1',  10,   50,   12.5,  20,   0.25],
   ['mythos-5-1', 10,   50,   12.5,  20,   0.25],
   ['fable-5',    10,   50,   12.5,  20,   1],
   ['mythos-5',   10,   50,   12.5,  20,   1],
+  ['opus-5-6',   4,    20,   5,     8,    0.2],
   ['opus-5-5',   4,    20,   5,     8,    0.2],
   ['opus-5',     5,    25,   6.25,  10,   0.5],
   ['opus-4',     5,    25,   6.25,  10,   0.5],
-  ['sonnet-5-5', 2,    10,   2.5,   4,    0.2],
+  ['sonnet-5-6', 2,    10,   2.5,   4,    0.1],
+  ['sonnet-5-5', 2,    10,   2.5,   4,    0.1],
   ['sonnet-5',   2,    10,   2.5,   4,    0.2],
   ['sonnet-4',   3,    15,   3.75,  6,    0.3],
   ['haiku-5-5',  0.1,  0.5,  0.125, 0.2,  0.01],
   ['haiku-4-5',  1,    5,    1.25,  2,    0.1],
 ];
+// 'opus-5' cobre 'opus-5-20260101' mas não 'opus-5-7': um modelo novo aparece sem preço em vez de com o preço errado.
+// As linhas da família 4 (opus-4, sonnet-4) têm um só preço para todas as versões.
+function matchesModel(model, prefix) {
+  if (!model.startsWith(prefix)) return false;
+  const rest = model.slice(prefix.length);
+  return rest === '' || /^(-\d{8}|\[)/.test(rest) || (/^(opus|sonnet)-4$/.test(prefix) && /^-\d/.test(rest));
+}
 const priceCache = new Map();
 function priceFor(model) {
-  if (!priceCache.has(model)) priceCache.set(model, PRICES.find(p => model.startsWith(p[0])) || null);
+  if (!priceCache.has(model)) priceCache.set(model, PRICES.find(p => matchesModel(model, p[0])) || null);
   return priceCache.get(model);
 }
 // devolve [input, output, escrita cache, leitura cache] em USD
@@ -395,6 +406,29 @@ async function parseFile(file) {
   return recs;
 }
 
+// ---------- App de desktop (Tauri) ----------
+// na app os ficheiros vêm do lado nativo, já reduzidos aos campos de uso; no browser vêm da pasta escolhida
+const invoke = window.__TAURI__ ? window.__TAURI__.core.invoke : null;
+const AUTO_MS = 60000;
+async function* walkApp() {
+  for (const f of await invoke('list_transcripts')) {
+    yield { path: f.path, get: async () => ({
+      size: f.size, lastModified: f.mtime,
+      stream: () => new ReadableStream({
+        async start(c) { c.enqueue(new Uint8Array(await invoke('read_usage', { path: f.path }))); c.close(); },
+      }),
+    }) };
+  }
+}
+let scanning = false;
+async function scanApp(quiet) {
+  if (scanning) return;
+  scanning = true;
+  try { await scan(walkApp(), quiet); }
+  catch (e) { setBusy(false); $('status').textContent = `Não consegui ler os transcripts: ${e.message || e}`; }
+  finally { scanning = false; }
+}
+
 // ---------- Scan ----------
 let dirHandle = null;
 let RECS = [];
@@ -411,35 +445,46 @@ function setBusy(on, msg) {
   $('progress').hidden = !on;
   if (msg) $('status').textContent = msg;
 }
-async function scan(entries) {
-  setBusy(true, 'A procurar ficheiros…');
+// quiet: sem barra de progresso, e só redesenha se algum ficheiro mudou
+async function scan(entries, quiet = false) {
+  if (!quiet) setBusy(true, 'A procurar ficheiros…');
   const list = [];
   for await (const e of entries) list.push(e);
   const cache = await iall('files');
+  const seenBefore = new Set(cache.keys());
   const seen = new Set();
   let read = 0, reused = 0, done = 0;
   const bar = $('progress').firstElementChild;
-  for (const e of list) {
+  const one = async (e) => {
     seen.add(e.path);
-    let file; try { file = await e.get(); } catch (err) { done++; continue; }
+    let file; try { file = await e.get(); } catch (err) { done++; return; }
     const c = cache.get(e.path);
     if (!c || c.size !== file.size || c.mtime !== file.lastModified) {
-      const recs = await parseFile(file);
+      let recs; try { recs = await parseFile(file); } catch (err) { done++; return; }
       const v = { size: file.size, mtime: file.lastModified, recs };
       cache.set(e.path, v); await iset('files', e.path, v); read++;
     } else reused++;
     done++;
-    if (done % 5 === 0 || done === list.length) {
+    if (!quiet && (done % 5 === 0 || done === list.length)) {
       bar.style.width = (done / list.length * 100) + '%';
       $('status').textContent = `A ler ${done} de ${list.length} ficheiros…`;
     }
-  }
-  for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); await idel('files', k); }
+  };
+  // vários ficheiros ao mesmo tempo: a primeira leitura é bem mais rápida
+  let next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => { while (next < list.length) await one(list[next++]); }));
+  let removed = 0;
+  // o Claude Code apaga transcripts antigos: o resumo deles fica guardado para não perder histórico.
+  // Só se deita fora quando a pasta é outra (nenhum ficheiro em comum).
+  const sameFolder = [...seenBefore].some(k => seen.has(k));
+  if (list.length && !sameFolder) for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); await idel('files', k); removed++; }
   lastScan = Date.now();
   await iset('meta', 'lastScan', lastScan);
-  build(cache);
-  setBusy(false);
-  $('status').textContent = `Atualizado agora · ${list.length} ficheiros (${read} lidos, ${reused} da cache)`;
+  if (!quiet || read || removed) build(cache);
+  if (!quiet) setBusy(false);
+  $('status').textContent = invoke
+    ? `Atualizado às ${new Date(lastScan).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })} · ${fmtI.format(list.length)} ficheiros · atualiza sozinho a cada minuto`
+    : `Atualizado agora · ${list.length} ficheiros (${read} lidos, ${reused} da cache)`;
 }
 function build(cache) {
   const byId = new Map();
@@ -470,6 +515,7 @@ $('folder-input').addEventListener('change', async (ev) => {
   await scan(gen());
 });
 $('btn-refresh').addEventListener('click', async () => {
+  if (invoke) { await scanApp(false); return; }
   if (!dirHandle) return;
   try {
     let p = await dirHandle.queryPermission({ mode: 'read' });
@@ -903,11 +949,25 @@ function renderProjects() {
 
 // ---------- Boot ----------
 (async () => {
+  if (invoke) {
+    $('btn-folder').hidden = true; $('btn-refresh').hidden = false;
+    const box = $('empty'); box.textContent = '';
+    const t = document.createElement('h2'); t.className = 'font-display text-lg font-semibold'; t.textContent = 'Ainda não há dados de uso';
+    const d = document.createElement('p'); d.className = 'text-muted';
+    d.textContent = `A app lê os transcripts do Claude Code em ${await invoke('transcripts_dir').catch(() => '~/.claude/projects')}. Os números aparecem aqui assim que a leitura terminar.`;
+    box.append(t, d);
+  }
   const cache = await iall('files');
   const ls = await iget('meta', 'lastScan');
   if (cache.size) {
     build(cache);
     if (ls) $('status').textContent = `Última leitura: ${new Date(ls).toLocaleString('pt-PT')} · clica em Atualizar para ler ficheiros novos`;
+  }
+  if (invoke) {
+    await scanApp(false);
+    setInterval(() => { if (!document.hidden) scanApp(true); }, AUTO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) scanApp(true); });
+    return;
   }
   const h = await iget('meta', 'dir');
   if (h && h.queryPermission) {
